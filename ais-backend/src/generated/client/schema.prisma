@@ -1,0 +1,141 @@
+// ============================================================================
+// KONFIGURASI DATABASE
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENTITAS MASTER: STRUKTUR KAMPUS
+// ============================================================================
+
+model Fakultas {
+  id   String @id @default(uuid())
+  kode String @unique @db.VarChar(10)
+  nama String @db.VarChar(100)
+
+  // Relasi: Satu Fakultas memiliki banyak Program Studi [cite: 36]
+  programStudi ProgramStudi[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("fakultas")
+}
+
+model ProgramStudi {
+  id      String @id @default(uuid())
+  kode    String @unique @db.VarChar(10)
+  nama    String @db.VarChar(100)
+  jenjang String @db.VarChar(10) // Misal: S1, D3, S2
+
+  fakultasId String
+  fakultas   Fakultas @relation(fields: [fakultasId], references: [id], onDelete: Restrict)
+
+  // Relasi ke entitas lain
+  mahasiswa  Mahasiswa[]
+  mataKuliah MataKuliah[]
+  dosen      Dosen[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("program_studi")
+}
+
+// ============================================================================
+// ENTITAS PENGGUNA: SIVITAS AKADEMIKA
+// ============================================================================
+
+model Dosen {
+  id          String @id @default(uuid())
+  nidn        String @unique @db.VarChar(20)
+  namaLengkap String @db.VarChar(150)
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  // Relasi: Satu dosen bisa menjadi wali untuk banyak mahasiswa 
+  mahasiswaWali Mahasiswa[] @relation("DosenWali")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("dosen")
+}
+
+model Mahasiswa {
+  id          String    @id @default(uuid())
+  nim         String    @unique @db.VarChar(20)
+  namaLengkap String    @db.VarChar(150)
+  angkatan    Int       @db.SmallInt
+  status      StatusMhs @default(AKTIF)
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  dosenWaliId String?
+  dosenWali   Dosen?  @relation("DosenWali", fields: [dosenWaliId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("mahasiswa")
+}
+
+// ============================================================================
+// ENTITAS AKADEMIK: KURIKULUM & PRASYARAT
+// ============================================================================
+
+model MataKuliah {
+  id       String @id @default(uuid())
+  kode     String @unique @db.VarChar(20)
+  nama     String @db.VarChar(150)
+  sks      Int    @db.SmallInt
+  semester Int    @db.SmallInt
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  // Relasi Many-to-Many untuk Prasyarat Mata Kuliah (Self-Relation) 
+  prasyaratUntuk PrasyaratMataKuliah[] @relation("MataKuliahUtama")
+  prasyaratDari  PrasyaratMataKuliah[] @relation("MataKuliahSyarat")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("mata_kuliah")
+}
+
+// Tabel Pivot: Mengatasi struktur kompleks prasyarat mata kuliah [cite: 36]
+model PrasyaratMataKuliah {
+  mataKuliahId       String
+  syaratMataKuliahId String
+
+  // Mata kuliah yang sedang diambil
+  mataKuliah MataKuliah @relation("MataKuliahUtama", fields: [mataKuliahId], references: [id], onDelete: Cascade)
+
+  // Mata kuliah yang harus lulus lebih dulu
+  syaratMataKuliah MataKuliah @relation("MataKuliahSyarat", fields: [syaratMataKuliahId], references: [id], onDelete: Cascade)
+
+  @@id([mataKuliahId, syaratMataKuliahId])
+  @@map("prasyarat_mata_kuliah")
+}
+
+// ============================================================================
+// ENUMERASI
+// ============================================================================
+
+enum StatusMhs {
+  AKTIF
+  CUTI
+  LULUS
+  DROP_OUT
+  MUTASI
+}

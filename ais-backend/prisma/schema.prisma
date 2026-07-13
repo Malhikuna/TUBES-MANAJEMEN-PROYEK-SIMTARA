@@ -1,0 +1,377 @@
+// ============================================================================
+// KONFIGURASI DATABASE
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENTITAS MASTER: STRUKTUR KAMPUS
+// ============================================================================
+
+model Fakultas {
+  id   String @id @default(uuid())
+  kode String @unique @db.VarChar(10)
+  nama String @db.VarChar(100)
+
+  // Relasi: Satu Fakultas memiliki banyak Program Studi [cite: 36]
+  programStudi ProgramStudi[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("fakultas")
+}
+
+model ProgramStudi {
+  id      String @id @default(uuid())
+  kode    String @unique @db.VarChar(10)
+  nama    String @db.VarChar(100)
+  jenjang String @db.VarChar(10) // Misal: S1, D3, S2
+
+  fakultasId String
+  fakultas   Fakultas @relation(fields: [fakultasId], references: [id], onDelete: Restrict)
+
+  // Relasi ke entitas lain
+  mahasiswa  Mahasiswa[]
+  mataKuliah MataKuliah[]
+  dosen      Dosen[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("program_studi")
+}
+
+// ============================================================================
+// ENTITAS PENGGUNA: SIVITAS AKADEMIKA
+// ============================================================================
+
+model Dosen {
+  id          String @id @default(uuid())
+  nidn        String @unique @db.VarChar(20)
+  namaLengkap String @db.VarChar(150)
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  // Relasi: Satu dosen bisa menjadi wali untuk banyak mahasiswa 
+  mahasiswaWali Mahasiswa[] @relation("DosenWali")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  kelasDiajar KelasKuliah[]
+  bimbingan1  TugasAkhir[]  @relation("Pembimbing1")
+  bimbingan2  TugasAkhir[]  @relation("Pembimbing2")
+
+  user User?
+
+  @@map("dosen")
+}
+
+model Mahasiswa {
+  id          String    @id @default(uuid())
+  nim         String    @unique @db.VarChar(20)
+  namaLengkap String    @db.VarChar(150)
+  angkatan    Int       @db.SmallInt
+  status      StatusMhs @default(AKTIF)
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  dosenWaliId String?
+  dosenWali   Dosen?  @relation("DosenWali", fields: [dosenWaliId], references: [id])
+
+  krs        Krs[]
+  presensi   Presensi[]
+  tugasAkhir TugasAkhir?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User?
+
+  @@map("mahasiswa")
+}
+
+// ============================================================================
+// ENTITAS AKADEMIK: KURIKULUM & PRASYARAT
+// ============================================================================
+
+model MataKuliah {
+  id       String @id @default(uuid())
+  kode     String @unique @db.VarChar(20)
+  nama     String @db.VarChar(150)
+  sks      Int    @db.SmallInt
+  semester Int    @db.SmallInt
+
+  prodiId      String
+  programStudi ProgramStudi @relation(fields: [prodiId], references: [id])
+
+  // Relasi Many-to-Many untuk Prasyarat Mata Kuliah (Self-Relation) 
+  prasyaratUntuk PrasyaratMataKuliah[] @relation("MataKuliahUtama")
+  prasyaratDari  PrasyaratMataKuliah[] @relation("MataKuliahSyarat")
+
+  // PERBAIKAN 2: Tambahkan kelasKuliah di sini
+  kelasKuliah KelasKuliah[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("mata_kuliah")
+}
+
+// Tabel Pivot: Mengatasi struktur kompleks prasyarat mata kuliah [cite: 36]
+model PrasyaratMataKuliah {
+  mataKuliahId       String
+  syaratMataKuliahId String
+
+  // Mata kuliah yang sedang diambil
+  mataKuliah MataKuliah @relation("MataKuliahUtama", fields: [mataKuliahId], references: [id], onDelete: Cascade)
+
+  // Mata kuliah yang harus lulus lebih dulu
+  syaratMataKuliah MataKuliah @relation("MataKuliahSyarat", fields: [syaratMataKuliahId], references: [id], onDelete: Cascade)
+
+  @@id([mataKuliahId, syaratMataKuliahId])
+  @@map("prasyarat_mata_kuliah")
+}
+
+// ============================================================================
+// ENTITAS TRANSAKSIONAL: KRS & PENJADWALAN
+// ============================================================================
+
+model TahunAkademik {
+  id          String  @id @default(uuid())
+  kode        String  @unique @db.VarChar(10) // Contoh: "20261" (Ganjil 2026)
+  nama        String  @db.VarChar(50) // Contoh: "Ganjil 2026/2027"
+  statusAktif Boolean @default(false) // Hanya ada 1 yang true di satu waktu
+
+  // Relasi
+  kelasKuliah KelasKuliah[]
+  krs         Krs[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tahun_akademik")
+}
+
+model KelasKuliah {
+  id         String @id @default(uuid())
+  namaKelas  String @db.VarChar(10) // Contoh: "Kelas A", "Kelas B"
+  kuota      Int    @db.SmallInt
+  hari       String @db.VarChar(15) // Contoh: "Senin", "Selasa"
+  jamMulai   String @db.VarChar(5) // Contoh: "08:00"
+  jamSelesai String @db.VarChar(5) // Contoh: "10:30"
+  ruangan    String @db.VarChar(50) // Contoh: "Lab Komputer 1"
+
+  // Relasi ke Master Data
+  mataKuliahId String
+  mataKuliah   MataKuliah @relation(fields: [mataKuliahId], references: [id])
+
+  dosenId String
+  dosen   Dosen  @relation(fields: [dosenId], references: [id])
+
+  tahunAkademikId String
+  tahunAkademik   TahunAkademik @relation(fields: [tahunAkademikId], references: [id])
+
+  // Relasi ke Transaksi
+  krsItems       KrsItem[]
+  pertemuanKelas PertemuanKelas[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("kelas_kuliah")
+}
+
+model Krs {
+  id               String    @id @default(uuid())
+  tanggalPengajuan DateTime?
+  status           StatusKRS @default(DRAFT)
+  catatanDosen     String?   @db.Text
+
+  // Relasi
+  mahasiswaId String
+  mahasiswa   Mahasiswa @relation(fields: [mahasiswaId], references: [id])
+
+  tahunAkademikId String
+  tahunAkademik   TahunAkademik @relation(fields: [tahunAkademikId], references: [id])
+
+  items KrsItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Mencegah mahasiswa membuat 2 KRS di semester yang sama
+  @@unique([mahasiswaId, tahunAkademikId])
+  @@map("krs")
+}
+
+// Tabel Pivot: Detail kelas apa saja yang diambil di satu lembar KRS
+// Tabel Pivot: Detail kelas apa saja yang diambil di satu lembar KRS
+model KrsItem {
+  id String @id @default(uuid())
+
+  krsId String
+  krs   Krs    @relation(fields: [krsId], references: [id], onDelete: Cascade)
+
+  kelasKuliahId String
+  kelasKuliah   KelasKuliah @relation(fields: [kelasKuliahId], references: [id], onDelete: Restrict)
+
+  // TAMBAHAN: Kolom Komponen Nilai (Bisa diisi oleh Dosen di akhir semester)
+  nilaiTugas Float?  @db.Real
+  nilaiUts   Float?  @db.Real
+  nilaiUas   Float?  @db.Real
+  nilaiAkhir Float?  @db.Real
+  hurufMutu  String? @db.VarChar(2) // A, AB, B, BC, C, D, E
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([krsId, kelasKuliahId]) // Mencegah ambil kelas yang sama 2 kali
+  @@map("krs_item")
+}
+
+// ============================================================================
+// ENTITAS OPERASIONAL: PERKULIAHAN & PRESENSI
+// ============================================================================
+
+model PertemuanKelas {
+  id          String       @id @default(uuid())
+  pertemuanKe Int          @db.SmallInt // Pertemuan 1 sampai 16
+  tanggal     DateTime     @db.Date
+  materi      String       @db.Text
+  metode      MetodeKuliah @default(OFFLINE)
+
+  // Relasi
+  kelasKuliahId String
+  kelasKuliah   KelasKuliah @relation(fields: [kelasKuliahId], references: [id], onDelete: Cascade)
+
+  presensi Presensi[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([kelasKuliahId, pertemuanKe]) // Tidak boleh ada pertemuan 1 dua kali di kelas yang sama
+  @@map("pertemuan_kelas")
+}
+
+model Presensi {
+  id         String         @id @default(uuid())
+  status     StatusPresensi @default(ALPA)
+  waktuAbsen DateTime? // Jam berapa mahasiswa scan QR
+
+  // Relasi
+  pertemuanKelasId String
+  pertemuanKelas   PertemuanKelas @relation(fields: [pertemuanKelasId], references: [id], onDelete: Cascade)
+
+  mahasiswaId String
+  mahasiswa   Mahasiswa @relation(fields: [mahasiswaId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([pertemuanKelasId, mahasiswaId]) // 1 Mahasiswa hanya 1 absen per pertemuan
+  @@map("presensi")
+}
+
+// ============================================================================
+// ENTITAS KELULUSAN: TUGAS AKHIR
+// ============================================================================
+
+model TugasAkhir {
+  id      String   @id @default(uuid())
+  judul   String   @db.VarChar(255)
+  abstrak String?  @db.Text
+  status  StatusTA @default(PENGAJUAN)
+
+  // Relasi
+  mahasiswaId String    @unique // 1 Mahasiswa hanya boleh punya 1 Tugas Akhir aktif
+  mahasiswa   Mahasiswa @relation(fields: [mahasiswaId], references: [id], onDelete: Cascade)
+
+  pembimbing1Id String
+  pembimbing1   Dosen  @relation("Pembimbing1", fields: [pembimbing1Id], references: [id])
+
+  pembimbing2Id String? // Pembimbing 2 bersifat opsional
+  pembimbing2   Dosen?  @relation("Pembimbing2", fields: [pembimbing2Id], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tugas_akhir")
+}
+
+// ============================================================================
+// ENTITAS AUTENTIKASI (AKUN SISTEM)
+// ============================================================================
+
+enum RoleAkun {
+  ADMIN
+  DOSEN
+  MAHASISWA
+}
+
+model User {
+  id       String   @id @default(uuid())
+  username String   @unique @db.VarChar(50) // Bisa berupa NIM, NIDN, atau 'admin'
+  password String   @db.VarChar(255)        // Akan di-hash menggunakan Bcrypt
+  role     RoleAkun
+
+  dosenId     String? @unique
+  dosen       Dosen?  @relation(fields: [dosenId], references: [id], onDelete: Cascade)
+  
+  mahasiswaId String? @unique
+  mahasiswa   Mahasiswa? @relation(fields: [mahasiswaId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+// ============================================================================
+// ENUMERASI
+// ============================================================================
+
+enum StatusMhs {
+  AKTIF
+  CUTI
+  LULUS
+  DROP_OUT
+  MUTASI
+}
+
+enum StatusKRS {
+  DRAFT // Mahasiswa masih memilih-milih kelas
+  DIAJUKAN // Menunggu persetujuan Dosen Wali
+  DISETUJUI // Sah, mahasiswa resmi masuk kelas
+  DITOLAK // Ditolak oleh Dosen Wali (misal: SKS melebihi batas)
+}
+
+enum MetodeKuliah {
+  ONLINE
+  OFFLINE
+  HYBRID
+}
+
+enum StatusPresensi {
+  HADIR
+  IZIN
+  SAKIT
+  ALPA
+}
+
+enum StatusTA {
+  PENGAJUAN
+  REVISI_PROPOSAL
+  PROSES_BIMBINGAN
+  SIAP_SIDANG
+  LULUS
+}

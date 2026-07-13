@@ -1,0 +1,32 @@
+services:
+  database:
+    image: postgres:15
+    container_name: simtara_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: postgres
+    ports:
+      - '5432:5432'
+    volumes:
+      - simtara_db_data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: simtara_api
+    restart: always
+    ports:
+      - '3000:3000'
+    environment:
+      # Ensure DATABASE_URL uses the database service name from above
+      DATABASE_URL: postgresql://postgres:secret@database:5432/postgres?schema=public
+      # Add other environment variables from your .env here
+      JWT_SECRET: your_super_secret_jwt_key
+    depends_on:
+      - database
+
+volumes:
+  simtara_db_data:
